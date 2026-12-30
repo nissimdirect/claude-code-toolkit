@@ -140,6 +140,9 @@ def write_cache(data, source, duration_ms=0):
         "five_hour": data.get("five_hour", {}),
         "seven_day": data.get("seven_day", {}),
         "extra_usage": data.get("extra_usage", {}),
+        # Per-limit list (weekly all-models, weekly model-scoped, ...). This is
+        # where the model-scoped weekly limit lives; five_hour can be null.
+        "limits": data.get("limits") or [],
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "source": source,
         "fetch_duration_ms": duration_ms,
@@ -181,6 +184,7 @@ def write_error_to_cache(msg, status=None):
                     "five_hour": existing.get("five_hour", {}),
                     "seven_day": existing.get("seven_day", {}),
                     "extra_usage": existing.get("extra_usage", {}),
+                    "limits": existing.get("limits") or [],
                     "fetched_at": existing.get("fetched_at"),
                     "source": existing.get("source"),
                     "fetch_duration_ms": existing.get("fetch_duration_ms", 0),

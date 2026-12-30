@@ -442,6 +442,19 @@ class TestErrorPreservation(CacheTestBase):
         self.assertEqual(cache["five_hour"]["utilization"], 42.0)
         self.assertEqual(cache["seven_day"]["utilization"], 7.0)
 
+    def test_limits_saved_and_preserved_on_error(self):
+        limits = [{"kind": "weekly_scoped", "group": "weekly", "percent": 7}]
+        data = {"five_hour": None, "seven_day": {}, "extra_usage": {}, "limits": limits}
+        usage_fetcher.write_cache(data, "daemon")
+        self.assertEqual(usage_fetcher.read_cache()["limits"], limits)
+        usage_fetcher.write_error_to_cache("timeout", None)
+        self.assertEqual(usage_fetcher.read_cache()["limits"], limits)
+
+    def test_limits_missing_or_null_becomes_empty_list(self):
+        for data in ({"seven_day": {}}, {"seven_day": {}, "limits": None}):
+            usage_fetcher.write_cache(data, "daemon")
+            self.assertEqual(usage_fetcher.read_cache()["limits"], [])
+
     def test_consecutive_errors_increments(self):
         data = {"five_hour": {}, "seven_day": {}, "extra_usage": {}}
         usage_fetcher.write_cache(data, "daemon")

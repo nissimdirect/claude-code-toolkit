@@ -150,6 +150,53 @@ class TestProcessMemory(unittest.TestCase):
         self.assertGreater(procs["mcp_mb"], 0)
 
 
+class TestClaudeDisplayTotal(unittest.TestCase):
+    """Displayed Claude total counts the versioned worker and skips caffeinate,
+    while the kill list stays exactly as the original matcher built it."""
+
+    SAMPLE_PS = """ 1460  542832   806  07:25 claude
+ 1689  135424     1  06:38 /Users/x/.local/bin/claude remote-control --name Mac dispatcher
+ 1690  102400  1689  06:38 /usr/bin/caffeinate -i /Users/x/.local/bin/claude remote-control --name Mac
+ 1718  245760  1689  06:33 /Users/x/.local/share/claude/versions/2.1.327 --print --sdk-url https://example.invalid/s
+  600   20480     1  0:00 /bin/zsh -c source /Users/x/.claude/snap.sh && cat /Users/x/.local/bin/claude 
+  500  100000     1  0:00 /usr/bin/something-else
+"""
+
+    @patch("subprocess.run")
+    def test_display_total_and_kill_list(self, mock_run):
+        mock_run.return_value = MagicMock(stdout=self.SAMPLE_PS, returncode=0)
+        procs = wd.get_process_memory()
+        # Display: 1460 + 1689 + 1718, not the caffeinate wrapper.
+        self.assertEqual(
+            procs["claude_total_mb"], round((542832 + 135424 + 245760) / 1024)
+        )
+        # Kill list: sessions only. No worker, no wrapper, no shell command
+        # that only mentions a Claude path.
+        self.assertEqual([p["pid"] for p in procs["claude"]], [1460, 1689])
+        self.assertEqual(procs["claude"][0]["type"], "primary")
+
+    def test_classify_by_program_not_text(self):
+        c = wd.classify_claude_command
+        self.assertEqual(c("claude"), "session")
+        self.assertEqual(c("claude --dangerously-skip-permissions"), "session")
+        self.assertEqual(c("/Users/x/.local/bin/claude remote-control"), "session")
+        self.assertEqual(c("node /opt/homebrew/bin/claude --resume"), "session")
+        self.assertEqual(c("/Users/x/.local/share/claude/versions/2.1.327 --print"), "worker")
+        for not_claude in (
+            "",
+            "   ",
+            "/usr/bin/caffeinate -i /Users/x/.local/bin/claude remote-control",
+            "/bin/zsh -c source /Users/x/.claude/snap.sh && ls /Users/x/.claude ",
+            "python3 /Users/x/.claude/statusline.py",
+            "vim notes-about-claude",
+            "grep -r claude",
+            "tail -f /tmp/claude",
+            "node /srv/app.js --name claude",
+            "/Applications/Claude.app/Contents/MacOS/Claude",
+        ):
+            self.assertIsNone(c(not_claude), not_claude)
+
+
 class TestKillLogic(unittest.TestCase):
     """Test process kill ordering."""
 
