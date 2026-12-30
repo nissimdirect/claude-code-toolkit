@@ -150,6 +150,28 @@ def get_memory_pressure():
     )
 
 
+def classify_claude_command(cmd):
+    """Classify a ps command line by the program it runs.
+
+    Returns "session" for a Claude Code session (`claude ...`, or
+    `node .../claude ...`), "worker" for the versioned binary
+    (~/.local/share/claude/versions/X.Y.Z), or None for anything else,
+    including wrappers such as caffeinate and shell commands whose text
+    happens to contain a Claude path.
+    """
+    argv = cmd.split()
+    if not argv:
+        return None
+    exe = argv[0]
+    if os.path.basename(exe) == "node" and len(argv) > 1:
+        exe = argv[1]
+    if os.path.basename(exe) == "claude":
+        return "session"
+    if "/claude/versions/" in exe:
+        return "worker"
+    return None
+
+
 def get_process_memory():
     """Get memory usage for Claude, Ollama, and MCP processes.
 
@@ -166,6 +188,7 @@ def get_process_memory():
         return {"claude": [], "claude_total_mb": 0, "ollama_mb": 0, "mcp_mb": 0}
 
     claude_procs = []
+    claude_display_mb = 0
     ollama_mb = 0
     mcp_mb = 0
 
@@ -185,12 +208,15 @@ def get_process_memory():
 
         rss_mb = rss_kb / 1024
 
-        # Claude processes (main sessions and subagents)
-        if "claude" in cmd.lower() and (
-            "--dangerously" in cmd
-            or "/claude " in cmd
-            or cmd.strip().endswith("claude")
-        ):
+        # Match on the program being run, never on the full command text:
+        # a shell command that merely mentions a Claude path is not Claude.
+        kind = classify_claude_command(cmd)
+        if kind:
+            claude_display_mb += rss_mb
+
+        # Kill list: Claude sessions only. The versioned worker binary is
+        # counted for display above but is deliberately not a kill target.
+        if kind == "session":
             claude_procs.append(
                 {
                     "pid": pid,
@@ -218,7 +244,7 @@ def get_process_memory():
 
     return {
         "claude": claude_procs,
-        "claude_total_mb": round(sum(p["rss_mb"] for p in claude_procs)),
+        "claude_total_mb": round(claude_display_mb),
         "ollama_mb": round(ollama_mb),
         "mcp_mb": round(mcp_mb),
     }
